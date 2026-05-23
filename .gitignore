@@ -1,0 +1,17 @@
+# Configuration locale de sécurité (NE JAMAIS COMMITER)
+.env
+
+# Environnement virtuel Python
+venv/
+pyvenv.cfg
+
+# Fichiers de cache Python
+__pycache__/
+*.pyc
+
+# Fichiers volumineux ou archives
+*.zip
+archive (2).zip
+
+# Dossiers systèmes IDE
+.vscode/
