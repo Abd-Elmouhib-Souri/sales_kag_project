@@ -1,0 +1,146 @@
+{
+  "data": {
+    "source": "data/train.csv",
+    "n_months": 48,
+    "start": "2015-01",
+    "end": "2018-12"
+  },
+  "protocol": {
+    "test_months": 12,
+    "shuffle": false,
+    "train_period": [
+      "2015-01",
+      "2017-12"
+    ],
+    "test_period": [
+      "2018-01",
+      "2018-12"
+    ],
+    "ridge": "sklearn Ridge(alpha=1.0) on linear trend + 12 month indicators",
+    "rolling_origin": "12 origins, refit at each, 1-month-ahead"
+  },
+  "fixed_split_horizon_1_to_12": {
+    "scores": {
+      "ridge": {
+        "mape_pct": 20.32,
+        "rmse": 14537.86
+      },
+      "seasonal_naive": {
+        "mape_pct": 24.86,
+        "rmse": 18932.1
+      },
+      "moving_average_3": {
+        "mape_pct": 67.78,
+        "rmse": 31442.59
+      }
+    },
+    "best_baseline": "seasonal_naive",
+    "ridge_beats_best_baseline_mape": true,
+    "ridge_beats_best_baseline_rmse": true
+  },
+  "rolling_origin_1_step": {
+    "scores": {
+      "ridge": {
+        "mape_pct": 20.96,
+        "rmse": 14617.77
+      },
+      "seasonal_naive": {
+        "mape_pct": 24.86,
+        "rmse": 18932.1
+      },
+      "moving_average_3": {
+        "mape_pct": 43.73,
+        "rmse": 25244.5
+      }
+    },
+    "best_baseline": "seasonal_naive",
+    "ridge_beats_best_baseline_mape": true,
+    "ridge_beats_best_baseline_rmse": true
+  },
+  "monthly_detail_fixed_split": [
+    {
+      "month": "2018-01",
+      "actual": 43476.47,
+      "ridge": 35896.85,
+      "seasonal_naive": 18542.49,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-02",
+      "actual": 19921.0,
+      "ridge": 33193.74,
+      "seasonal_naive": 22978.82,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-03",
+      "actual": 58863.41,
+      "ridge": 58146.9,
+      "seasonal_naive": 51165.06,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-04",
+      "actual": 35541.91,
+      "ridge": 48792.77,
+      "seasonal_naive": 38679.77,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-05",
+      "actual": 43825.98,
+      "ridge": 51310.83,
+      "seasonal_naive": 56656.91,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-06",
+      "actual": 48190.73,
+      "ridge": 48295.49,
+      "seasonal_naive": 39724.49,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-07",
+      "actual": 44825.1,
+      "ridge": 49199.58,
+      "seasonal_naive": 38320.78,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-08",
+      "actual": 62837.85,
+      "ridge": 47779.6,
+      "seasonal_naive": 30542.2,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-09",
+      "actual": 86152.89,
+      "ridge": 77785.86,
+      "seasonal_naive": 69193.39,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-10",
+      "actual": 77448.13,
+      "ridge": 54948.42,
+      "seasonal_naive": 59583.03,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-11",
+      "actual": 117938.15,
+      "ridge": 82630.41,
+      "seasonal_naive": 79066.5,
+      "moving_average_3": 78129.55
+    },
+    {
+      "month": "2018-12",
+      "actual": 83030.39,
+      "ridge": 84325.11,
+      "seasonal_naive": 95739.12,
+      "moving_average_3": 78129.55
+    }
+  ]
+}

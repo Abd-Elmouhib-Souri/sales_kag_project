@@ -15,6 +15,28 @@ DB_NAME = os.getenv("DB_NAME")
 # Reconstruction sécurisée de l'URL avec le connecteur psycopg2
 DATABASE_URL = f"postgresql+psycopg2://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
+# Source unique des transactions : data/train.csv (l'ancien doublon src/train.csv a été supprimé).
+# Chemin résolu depuis la racine du dépôt, quel que soit le dossier d'exécution.
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_PATH = os.path.join(REPO_ROOT, "data", "train.csv")
+
+def read_transactions(path=DATA_PATH):
+    """Lit le CSV et applique le même nettoyage que l'ETL.
+
+    Réutilisée par src/evaluate_forecast.py pour que l'évaluation
+    voie exactement les mêmes données que la base PostgreSQL.
+    """
+    df = pd.read_csv(path)
+    # Normalisation des noms de colonnes : 'Order Date' -> 'order_date'
+    df.columns = df.columns.str.lower().str.replace(' ', '_').str.replace('-', '_')
+    # Dates au format jj/mm/aaaa dans le CSV source
+    df['order_date'] = pd.to_datetime(df['order_date'], dayfirst=True, errors='coerce')
+    df['ship_date'] = pd.to_datetime(df['ship_date'], dayfirst=True, errors='coerce')
+    # On supprime les lignes dont la date de commande est illisible
+    df = df.dropna(subset=['order_date'])
+    # 'sales' devient 'total_revenue' (nom de la colonne dans fact_sales)
+    return df.rename(columns={'sales': 'total_revenue'})
+
 def get_db_engine():
     """Crée et renvoie le moteur de connexion SQLAlchemy."""
     try:
@@ -28,27 +50,15 @@ def get_db_engine():
 
 if __name__ == "__main__":
     engine = get_db_engine()
-    file_path = "src/train.csv"
-    
+    file_path = DATA_PATH
+
     if engine and os.path.exists(file_path):
-        print(f"📖 Lecture de {file_path}...")
-        df = pd.read_csv(file_path)
-        
-        # --- ÉTAPE 1 : NORMALISATION DES COLONNES ---
-        df.columns = df.columns.str.lower().str.replace(' ', '_').str.replace('-', '_')
-        
-        print("⚡ Découpage et conversion des données en cours...")
-        
+        print(f"📖 Lecture de {os.path.relpath(file_path, REPO_ROOT)}...")
+
         try:
-            # --- CONVERSION DES DATES ---
-            df['order_date'] = pd.to_datetime(df['order_date'], dayfirst=True, errors='coerce')
-            df['ship_date'] = pd.to_datetime(df['ship_date'], dayfirst=True, errors='coerce')
-            
-            # Sécurité : On supprime les lignes où order_date n'a pas pu être converti
-            df = df.dropna(subset=['order_date'])
-            
-            # Renommer la colonne 'sales' en 'total_revenue'
-            df = df.rename(columns={'sales': 'total_revenue'})
+            # --- ÉTAPE 1 : LECTURE + NORMALISATION + DATES (fonction partagée) ---
+            print("⚡ Découpage et conversion des données en cours...")
+            df = read_transactions(file_path)
 
             # --- ÉTAPE 2 : EXTRACTION DES DIMENSIONS (Sans doublons) ---
             cols_customers = ['customer_id', 'customer_name', 'segment', 'country', 'city', 'state', 'region']

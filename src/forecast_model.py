@@ -8,18 +8,23 @@ from dotenv import load_dotenv  # Import pour la sécurité
 # Chargement des variables d'environnement depuis le fichier .env
 load_dotenv()
 
-DB_USER = os.getenv("DB_USER")
-DB_PASSWORD = os.getenv("DB_PASSWORD")
-DB_HOST = os.getenv("DB_HOST")
-DB_PORT = os.getenv("DB_PORT")
-DB_NAME = os.getenv("DB_NAME")
+def get_engine():
+    """Crée le moteur SQLAlchemy à la demande (et non à l'import).
 
-# Reconstruction de l'URL sécurisée
-DB_URL = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-engine = create_engine(DB_URL)
+    Ainsi, src/evaluate_forecast.py peut importer preprocess_data() et
+    build_features() sans avoir besoin d'une base PostgreSQL active.
+    """
+    # Identifiants lus depuis .env (jamais écrits en dur dans le code)
+    # Driver explicite '+psycopg2' (installé par requirements.txt), comme dans load_data.py :
+    # sans lui, SQLAlchemy >= 2.1 choisit par défaut 'psycopg' (v3), non installé.
+    db_url = (
+        f"postgresql+psycopg2://{os.getenv('DB_USER')}:{os.getenv('DB_PASSWORD')}"
+        f"@{os.getenv('DB_HOST')}:{os.getenv('DB_PORT')}/{os.getenv('DB_NAME')}"
+    )
+    return create_engine(db_url)
 
-def load_historical_data():
-    print("⏳ Extraction des données historiques depuis Docker...")
+def load_historical_data(engine):
+    print("⏳ Extraction des données historiques depuis PostgreSQL...")
     query = "SELECT order_date, total_revenue FROM public.fact_sales"
     df = pd.read_sql(query, con=engine)
     return df
@@ -54,8 +59,9 @@ def build_features(df, is_training=True, total_hist_len=48):
     return X
 
 if __name__ == "__main__":
-    # A. Chargement et Nettoyage
-    raw_data = load_historical_data()
+    # A. Connexion (créée ici seulement) puis chargement et nettoyage
+    engine = get_engine()
+    raw_data = load_historical_data(engine)
     ts_data = preprocess_data(raw_data)
     hist_len = len(ts_data)
     
@@ -64,7 +70,9 @@ if __name__ == "__main__":
     y_train = ts_data['y']
     
     # C. Entraînement du modèle
-    print("🤖 Entraînement du modèle d'IA en cours...")
+    # Ridge (régression linéaire régularisée) sur tendance + indicatrices de mois.
+    # Erreur hors échantillon mesurée séparément : voir src/evaluate_forecast.py
+    print("🤖 Entraînement du modèle Ridge (tendance + mois)...")
     model = Ridge()
     model.fit(X_train, y_train)
     print("✅ Modèle entraîné avec succès.")
