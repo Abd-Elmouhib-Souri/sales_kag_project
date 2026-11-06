@@ -1,123 +1,146 @@
-# **📈 End-to-End Sales Forecasting Pipeline**
+# Sales Forecasting Pipeline
 
-## **📝 Description du Projet**
+ETL from a retail transactions CSV into a PostgreSQL star schema, a monthly revenue forecast with Ridge regression, and a Power BI report on top of the database.
 
-Ce projet implémente un pipeline de données de bout en bout (**End-to-End Data Pipeline**) à la fois robuste, industrialisé et sécurisé. Il extrait des données historiques de ventes d'un Superstore, applique un traitement **ETL** rigoureux pour alimenter un entrepôt de données relationnel, entraîne un modèle d'intelligence artificielle (**Machine Learning \- Régression Ridge**) pour anticiper le chiffre d'affaires futur, et restitue les indicateurs stratégiques à travers un dashboard interactif **Power BI**.
+**Result, measured out of sample:** Ridge regression on a linear trend + 12 month indicators reaches **MAPE 20.3 %** (RMSE $14,538) on the last 12 months (2018), vs **24.9 %** (RMSE $18,932) for a seasonal naive baseline and **67.8 %** for a 3-month moving average. Ridge is closer to the actual value than the seasonal naive in 9 of the 12 test months. Full numbers: [`reports/forecast_evaluation.json`](reports/forecast_evaluation.json).
 
-L'ensemble de l'infrastructure de stockage est conteneurisé à l'aide de **Docker**, garantissant une portabilité totale. De plus, le code respecte scrupuleusement les standards de sécurité modernes grâce à une gestion des configurations entièrement externalisée via variables d'environnement (.env).
+*(French summary below — [Résumé en français](#résumé-en-français).)*
 
-## **🏗️ Architecture Technique & Workflow**
+---
 
-┌──────────────┐      ETL Script      ┌──────────────────┐  
-│  data/       │─────────────────────►│ Docker Container │  
-│  (train.csv) │  (load_data.py)      │ (PostgreSQL DB)  │  
-└──────────────┘                      └──────────────────┘  
-                                                ▲  
-                                                │ Read / Write  
-                                                ▼  
-┌──────────────┐   Predictive Model   ┌──────────────────┐  
-│  Power BI    │◄─────────────────────│  src/            │  
-│  Dashboard   │   Direct SQL Connect │(forecast_model)  │  
-└──────────────┘                      └──────────────────┘
+## What it does
 
-1. **Extraction & Nettoyage (ETL) :** Collecte du dataset brut, casting des types (dates, text), normalisation des colonnes, traitement des valeurs manquantes et structuration en schéma en étoile (Star Schema).  
-2. **Entreposage de Données (Data Warehousing) :** Modélisation et persistance des tables de dimensions (dim_customers, dim_products) et de faits (fact_sales) sur une instance PostgreSQL isolée dans Docker.  
-3. **Machine Learning Prédictif :** Feature Engineering avancé, entraînement d'un modèle linéaire régularisé, génération de prévisions à 12 mois et injection transactionnelle sécurisée (TRUNCATE + INSERT) dans la table forecast_sales.  
-4. **Business Intelligence (BI) :** Conception d'un rapport décisionnel connecté en temps réel à la base Docker pour une comparaison dynamique entre les performances réelles et les prévisions de l'IA.
+```text
+data/train.csv ──(src/load_data.py)──► PostgreSQL (dim_customers, dim_products, fact_sales)
+                                              │
+                         (src/forecast_model.py) reads monthly revenue,
+                         fits Ridge, writes 12 forecasts ──► forecast_sales
+                                              │
+                                   Power BI template (pbix/dashboard_sales.pbit)
+```
 
-## **📊 Schéma SQL (Dictionnaire de Données)**
+1. **ETL** (`src/load_data.py`): reads 9,800 order lines (Jan 2015 – Dec 2018), normalises column names, parses `dd/mm/yyyy` dates, and loads 793 customers, 1,861 products and 9,800 fact rows. Tables are truncated and reloaded on each run.
+2. **Forecast** (`src/forecast_model.py`): aggregates revenue by month (48 points), fits `sklearn.linear_model.Ridge` (default `alpha=1.0`) on a linear trend index and 12 month dummy variables, and writes forecasts for Jan–Dec 2019 to `forecast_sales` (truncate + insert).
+3. **Evaluation** (`src/evaluate_forecast.py`): measures the forecast error out of sample (see below). Needs no database.
+4. **Report**: a Power BI template connecting to the PostgreSQL tables, with a DAX calendar table, actual vs forecast revenue, and revenue by product category.
 
-L'entrepôt de données sous PostgreSQL implémente le schéma relationnel suivant :
+Database credentials are read from a local `.env` file (git-ignored), not hard-coded.
 
-### **🚀 Table de Faits : fact\_sales**
+## Forecast evaluation
 
-| Colonne       | Type      | Description                            | Clé             |
-| :-------------| :---------| :--------------------------------------| :---------------|
-| row_id        | INT       | Identifiant unique de la transaction   | PK              |
-| order_id      | VARCHAR   | Référence de la commande               |                 |
-| order_date    | TIMESTAMP | Date d'achat                           | FK (Calendrier) |
-| ship_date     | TIMESTAMP | Date d'expédition                      |                 |
-| customer_id   | VARCHAR   | Référence du client                    | FK              |
-| product_id    | VARCHAR   | Référence du produit                   | FK              |
-| total_revenue | DOUBLE    | Chiffre d'affaires généré par la ligne |                 |
+Protocol fixed before any computation, no random shuffling:
 
-### **🔮 Table Prédictive : forecast\_sales**
+- **Fixed temporal split:** train on Jan 2015 – Dec 2017 (36 months), test on Jan – Dec 2018 (12 months, horizon 1 to 12).
+- **Rolling origin:** for each of the 12 months of 2018, refit on all earlier months and forecast that month (horizon 1).
+- **Baselines:** seasonal naive (same month of the previous year) and 3-month moving average.
 
-| Colonne            | Type      | Description                                | Clé |
-| :------------------| :---------| :------------------------------------------| :---|
-| forecast_date      | TIMESTAMP | Premier jour du mois de prédiction (2019)  | PK  |
-| forecasted_revenue | DOUBLE    | Chiffre d'affaires mensuel estimé par l'IA |     |
+| Model | Fixed split MAPE | Fixed split RMSE | Rolling-origin MAPE | Rolling-origin RMSE |
+|---|---|---|---|---|
+| Ridge (trend + months) | **20.32 %** | **$14,537.86** | **20.96 %** | **$14,617.77** |
+| Seasonal naive | 24.86 % | $18,932.10 | 24.86 % | $18,932.10 |
+| 3-month moving average | 67.78 % | $31,442.59 | 43.73 % | $25,244.50 |
 
-## **📁 Structure du Dépôt**
+Ridge beats the best baseline (seasonal naive) on both MAPE and RMSE, in both protocols. The margin is about 4.5 MAPE points measured on 12 months only, so it should be read as "modestly better than seasonal naive", not as a precise figure.
 
-L'arborescence réelle du projet sur GitHub est structurée ainsi :
+Reproduce (from the repository root):
 
-sales_kag_project/  
-├── data/  
-│   └── train.csv                 # Dataset historique brut (9 800 lignes)  
-├── database/  
-│   └── schema.sql                # Script de création des tables relationnelles  
-├── pbix/  
-│   └── dashboard_sales.pbit      # Modèle de rapport Power BI (léger et sans données)  
-├── src/  
-│   ├── forecast_model.py         # Script d'entraînement Ridge & injection SQL (Docker)  
-│   ├── load_data.py              # Script ETL de normalisation & alimentation initiale                       
-├── .gitignore                    # Filtres d'exclusion Git (exclut venv, .env, etc.)  
-└── requirements.txt              # Liste des dépendances de l'environnement virtuel
+```powershell
+python src/evaluate_forecast.py
+```
 
-## **🛠️ Stack Technique**
+## Limitations
 
-* **Langage de programmation :** Python 3.13  
-* **Data Engineering :** Pandas, NumPy, SQLAlchemy 2.0, Psycopg2  
-* **Machine Learning :** Scikit-Learn (Ridge Regression)  
-* **Conteneurisation & DB :** Docker & PostgreSQL  
-* **Business Intelligence :** Power BI Desktop, Modélisation DAX (Table Calendrier dynamique)
+- **Few data points:** 48 monthly observations, of which 36 are used for training in the evaluation; one test year (12 points).
+- **Simple model:** a linear trend plus fixed monthly effects. No external variables (promotions, prices, holidays, macro data), no product, region or segment breakdown.
+- **No prediction interval:** forecasts are point estimates only. A month-level error of roughly ±20 % should be expected (the test MAPE).
+- **Linear trend extrapolation:** the 2019 forecast assumes the 2015–2018 growth continues.
+- **Static dataset:** the source is a public historical CSV (Superstore-style), not a live feed.
 
-## **🚀 Guide d'Installation et d'Utilisation**
+## Database schema
 
-### **1\. Clonage du Projet**
+**`fact_sales`**
 
-git clone [https://github.com/Abd-Elmouhib-Souri/sales_kag_project.git](https://github.com/Abd-Elmouhib-Souri/sales_kag_project.git)  
-cd sales_kag_project
+| Column | Type | Key |
+|---|---|---|
+| row_id | INT | PK |
+| order_id | VARCHAR(50) | |
+| order_date | DATE | |
+| ship_date | DATE | |
+| ship_mode | VARCHAR(50) | |
+| customer_id | VARCHAR(50) | FK → dim_customers |
+| product_id | VARCHAR(50) | FK → dim_products |
+| total_revenue | NUMERIC(12,2) | |
 
-### **2\. Configuration de l'Environnement Virtuel & Dépendances**
+**`dim_customers`**: customer_id (PK), customer_name, segment, country, city, state, region.
+**`dim_products`**: product_id (PK), product_name, category, sub_category.
+**`forecast_sales`**: forecast_date DATE (PK, first day of month), forecasted_revenue NUMERIC(12,2).
 
-# Activation de l'environnement virtuel sous Windows (PowerShell)  
-.\venv\Scripts\activate
+Full DDL: [`database/schema.sql`](database/schema.sql).
 
-# Installation des packages requis  
+## Repository structure
+
+```text
+sales-forecasting-pipeline/
+├── data/train.csv                  # source transactions (9,800 rows)
+├── database/schema.sql             # table definitions
+├── pbix/dashboard_sales.pbit       # Power BI template (no data)
+├── reports/forecast_evaluation.json# evaluation results (committed)
+├── src/
+│   ├── load_data.py                # ETL into PostgreSQL
+│   ├── forecast_model.py           # Ridge fit + 2019 forecasts into forecast_sales
+│   └── evaluate_forecast.py        # out-of-sample evaluation vs baselines
+└── requirements.txt
+```
+
+## How to run (Windows, PowerShell)
+
+```powershell
+# 1. Clone and create a virtual environment
+git clone https://github.com/Abd-Elmouhib-Souri/sales-forecasting-pipeline.git
+cd sales-forecasting-pipeline
+python -m venv venv
+.\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-### **3\. Gestion des Secrets & Configuration SQL**
+# 2. Evaluate the model (no database needed)
+python src/evaluate_forecast.py
 
-Créez un fichier nommé .env à la racine de votre projet en vous basant sur la configuration suivante :
+# 3. Start PostgreSQL in Docker (choose your own password)
+docker run --name sales-pg -e POSTGRES_PASSWORD=<your_password> -p 5432:5432 -d postgres:16
+Get-Content database\schema.sql | docker exec -i sales-pg psql -U postgres -d postgres
+```
 
-DB_USER=postgres  
-DB_PASSWORD=votre_mot_de_passe_docker  
-DB_HOST=localhost  
-DB_PORT=5432  
+Create a `.env` file at the repository root (never commit it):
+
+```text
+DB_USER=postgres
+DB_PASSWORD=<your_password>
+DB_HOST=localhost
+DB_PORT=5432
 DB_NAME=postgres
+```
 
-### **4\. Exécution du Pipeline**
+```powershell
+# 4. Load the data, then generate the forecasts
+python src/load_data.py
+python src/forecast_model.py
+```
 
-* **Étape 1 : Initialisation de la Base & Processus ETL** Nettoie l'entrepôt de données et insère proprement les **793 clients**, **1 861 produits uniques** et les **9 800 lignes de transactions** :  
-  python src/load_data.py
+## Stack
 
-* **Étape 2 : Entraînement de l'IA & Prévisions** Extrait l'historique de Docker, entraîne le modèle de Machine Learning, génère les prévisions pour les 12 mois à venir et les injecte de façon sécurisée (anti-doublon avec vidage transactionnel) dans la base :  
-  python src/forecast_model.py
+Python 3.13 · pandas · NumPy · SQLAlchemy · psycopg2 · scikit-learn · PostgreSQL (Docker) · Power BI Desktop (DAX)
 
-## **📊 Restitution Visuelle & Insights (Power BI)**
+---
 
-Le rapport décisionnel fournit une visibilité complète à 360° sur la performance de l'entreprise :
+## Résumé en français
 
-* **Data Modeling de Pointe :** Schéma en étoile interconnecté avec une table Calendrier créée sur mesure en DAX, assurant une parfaite synchronisation temporelle entre les données réelles passées et les prévisions futures.  
-* **Analyse Prédictive Clarifiée :** Graphique temporel affichant la courbe du Chiffre d'Affaires Réel s'enchaînant de manière fluide avec la courbe de prévision de l'IA (Année 2019), capturant fidèlement les pics saisonniers.  
-* **KPIs Macro :** Suivi dynamique du Chiffre d'Affaires global (atteignant **$827.46K** sur la période globale filtrée), du volume total de commandes (**1 519**), et du portefeuille clients (**793** clients uniques).  
-* **Analyse Sectorielle :** Segmentation fine du chiffre d'affaires par catégorie de produits (*Technology, Furniture, Office Supplies*).
+Pipeline ETL d'un CSV de transactions vers un schéma en étoile PostgreSQL, prévision mensuelle du chiffre d'affaires par régression Ridge (tendance linéaire + indicatrices de mois), et rapport Power BI.
 
-## **🧑‍💻 Développeur**
+**Évaluation hors échantillon** (entraînement 2015–2017, test sur les 12 mois de 2018, sans mélange aléatoire) : Ridge obtient une **MAPE de 20,3 %** contre **24,9 %** pour la baseline naïve saisonnière (même mois de l'année précédente) et 67,8 % pour la moyenne mobile sur 3 mois. La validation glissante (12 origines, horizon 1 mois) confirme l'ordre : 21,0 % contre 24,9 %. Reproduction : `python src/evaluate_forecast.py`.
 
-* **Abd ELmouhib Souri**  
-  * *Étudiant Ingénieur en 2ème année à l'ESPRIM, spécialisé en Data Science & Intelligence Artificielle*  
- 
+**Limites :** 48 points mensuels seulement, aucune variable externe, pas d'intervalle de prévision, extrapolation linéaire de la tendance.
 
+## Author
+
+**Abd Elmouhib Souri** — engineering student at ESPRIM (Monastir, Tunisia), Data Science & AI.
+[GitHub](https://github.com/Abd-Elmouhib-Souri) · [LinkedIn](https://www.linkedin.com/in/abd-elmouhib-souri/)
